@@ -1,20 +1,55 @@
 from contextlib import asynccontextmanager
+from typing import Any
 
 import psycopg
 from fastapi import FastAPI, Request, Response
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field
 
-from coordinator.db import make_pool
+from coordinator.db import initialize_schema, make_pool
+
+
+class TaskCreate(BaseModel):
+    kind: str
+    payload: dict[str, Any]
+    max_attempts: int = Field(default=3, ge=1)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.pool = make_pool()
     app.state.pool.open()
+    initialize_schema(app.state.pool)
     yield
     app.state.pool.close()
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.post("/tasks", status_code=201)
+def enqueue_tasks(tasks: TaskCreate | list[TaskCreate], request: Request):
+    batch = tasks if isinstance(tasks, list) else [tasks]
+    created = []
+    with request.app.state.pool.connection() as conn:
+        for task in batch:
+            row = conn.execute(
+                """
+                INSERT INTO tasks (kind, payload, max_attempts)
+                VALUES (%s, %s, %s)
+                RETURNING id, kind, payload, status, attempts, max_attempts, created_at
+                """,
+                (task.kind, Jsonb(task.payload), task.max_attempts),
+            ).fetchone()
+            created.append(
+                dict(
+                    zip(
+                        ("id", "kind", "payload", "status", "attempts", "max_attempts", "created_at"),
+                        row,
+                    )
+                )
+            )
+    return {"tasks": created}
 
 
 @app.get("/health")
