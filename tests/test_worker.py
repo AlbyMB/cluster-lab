@@ -1,6 +1,6 @@
 from io import BytesIO
-from urllib.error import URLError
 from unittest.mock import Mock
+from urllib.error import URLError
 
 import pytest
 
