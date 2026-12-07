@@ -52,6 +52,49 @@ def enqueue_tasks(tasks: TaskCreate | list[TaskCreate], request: Request):
     return {"tasks": created}
 
 
+@app.post("/tasks/lease")
+def lease_task(request: Request):
+    with request.app.state.pool.connection() as conn:
+        row = conn.execute(
+            """
+            WITH next_task AS (
+                SELECT id
+                FROM tasks
+                WHERE status = 'queued'
+                ORDER BY id
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE tasks
+            SET status = 'leased', lease_expires_at = now() + interval '30 seconds'
+            FROM next_task
+            WHERE tasks.id = next_task.id
+            RETURNING tasks.id, tasks.kind, tasks.payload, tasks.status,
+                      tasks.attempts, tasks.max_attempts, tasks.created_at,
+                      tasks.lease_expires_at
+            """
+        ).fetchone()
+
+    if row is None:
+        return Response(status_code=204)
+
+    return dict(
+        zip(
+            (
+                "id",
+                "kind",
+                "payload",
+                "status",
+                "attempts",
+                "max_attempts",
+                "created_at",
+                "lease_expires_at",
+            ),
+            row,
+        )
+    )
+
+
 @app.get("/health")
 def health(request: Request, response: Response):
     try:
