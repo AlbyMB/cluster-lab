@@ -15,6 +15,10 @@ class TaskCreate(BaseModel):
     max_attempts: int = Field(default=3, ge=1)
 
 
+class TaskComplete(BaseModel):
+    result: Any
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.pool = make_pool()
@@ -93,6 +97,30 @@ def lease_task(request: Request):
             row,
         )
     )
+
+
+@app.post("/tasks/{task_id}/complete")
+def complete_task(task_id: int, task: TaskComplete, request: Request):
+    with request.app.state.pool.connection() as conn:
+        row = conn.execute(
+            """
+            UPDATE tasks
+            SET status = 'done', result = %s, finished_at = now()
+            WHERE id = %s AND status <> 'done'
+            RETURNING id, status, result
+            """,
+            (Jsonb(task.result), task_id),
+        ).fetchone()
+
+        if row is None:
+            row = conn.execute(
+                "SELECT id, status, result FROM tasks WHERE id = %s", (task_id,)
+            ).fetchone()
+
+    if row is None:
+        return Response(status_code=404)
+
+    return {"id": row[0], "status": row[1], "result": row[2]}
 
 
 @app.get("/health")

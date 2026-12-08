@@ -67,3 +67,44 @@ def test_lease_returns_distinct_tasks_and_empty_queue_is_no_content():
                 conn.execute("DELETE FROM tasks WHERE id = ANY(%s)", (task_ids,))
 
     assert rows == [("leased", True), ("leased", True)]
+
+
+def test_complete_task_twice_preserves_first_result_and_timestamp():
+    with TestClient(app) as client:
+        created = client.post(
+            "/tasks", json={"kind": "complete-test", "payload": {}}
+        )
+        task_id = created.json()["tasks"][0]["id"]
+
+        try:
+            first = client.post(
+                f"/tasks/{task_id}/complete", json={"result": {"score": 42}}
+            )
+            with app.state.pool.connection() as conn:
+                original_finished_at = conn.execute(
+                    "SELECT finished_at FROM tasks WHERE id = %s", (task_id,)
+                ).fetchone()[0]
+
+            second = client.post(
+                f"/tasks/{task_id}/complete", json={"result": {"score": 0}}
+            )
+
+            with app.state.pool.connection() as conn:
+                row = conn.execute(
+                    "SELECT status, result, finished_at FROM tasks WHERE id = %s",
+                    (task_id,),
+                ).fetchone()
+        finally:
+            with app.state.pool.connection() as conn:
+                conn.execute("DELETE FROM tasks WHERE id = %s", (task_id,))
+
+    assert first.status_code == 200
+    assert first.json() == {"id": task_id, "status": "done", "result": {"score": 42}}
+    assert second.status_code == 200
+    assert second.json() == first.json()
+    assert row == ("done", {"score": 42}, original_finished_at)
+
+def test_complete_unknown_task_returns_404():
+    with TestClient(app) as client:
+        r = client.post("/tasks/999999999/complete", json={"result": {}})
+    assert r.status_code == 404
