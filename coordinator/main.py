@@ -70,7 +70,9 @@ def lease_task(request: Request):
                 FOR UPDATE SKIP LOCKED
             )
             UPDATE tasks
-            SET status = 'leased', lease_expires_at = now() + interval '30 seconds'
+            SET status = 'leased',
+                attempts = tasks.attempts + 1,
+                lease_expires_at = now() + interval '30 seconds'
             FROM next_task
             WHERE tasks.id = next_task.id
             RETURNING tasks.id, tasks.kind, tasks.payload, tasks.status,

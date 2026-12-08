@@ -7,3 +7,5 @@ We have a simple health endpoint setup for the coordinator, and a worker that ca
 Have a better grasp of the coordinator tasks leasing system, and why its important to have SKIP LOCKED so 2 workers never grab the same task. Working ground up with a system in mind seems much more intuitive now. 
 ## 1.5
 Worker loop pulls tasks from the coordinator, works on them (just sleeps for now) and  returns complete when done. Workers pull instead of the coordinator pushing so a worker joining or crashing does not affect the coordinator and the system is able to recover. 
+# M1 End: 
+Have a simulated worker class that pulls tasks form the coordinator. Pulls check for free tasks and pull at the same request, so no tasks is ever leased to 2 workers. We have proper tests to verify every part of the system and a list of 200 tasks being worked on by 8 workers proved to be a successful test. We now have the foundation for a training lab with proper leasing system. Proper failsafes and fallback are still not implemented, but they are coming in the future. 
