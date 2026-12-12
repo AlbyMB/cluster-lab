@@ -59,12 +59,25 @@ def enqueue_tasks(tasks: TaskCreate | list[TaskCreate], request: Request):
 @app.post("/tasks/lease")
 def lease_task(request: Request):
     with request.app.state.pool.connection() as conn:
+        # Expired leases with no attempts left go to the dead-letter state.
+        conn.execute(
+            """
+            UPDATE tasks
+            SET status = 'dead', lease_expires_at = NULL, finished_at = now()
+            WHERE status = 'leased'
+              AND lease_expires_at <= now()
+              AND attempts >= max_attempts
+            """
+        )
         row = conn.execute(
             """
             WITH next_task AS (
                 SELECT id
                 FROM tasks
                 WHERE status = 'queued'
+                   OR (status = 'leased'
+                       AND lease_expires_at <= now()
+                       AND attempts < max_attempts)
                 ORDER BY id
                 LIMIT 1
                 FOR UPDATE SKIP LOCKED
